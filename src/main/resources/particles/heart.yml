@@ -1,0 +1,13 @@
+# Pink heart floating above the block.
+name: "<gradient:#FF4081:#F50057>Heart</gradient>"
+icon: RED_DYE
+layers:
+  - shape: HEART
+    particle: DUST
+    color: "#FF3D6E"
+    count: 12
+    per-tick: 4
+    radius: 0.45
+    height: 0.45
+    speed: 0.05
+    extra: 1.2

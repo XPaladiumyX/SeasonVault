@@ -1,0 +1,11 @@
+# Wireframe sphere cage around the block, perfect for vaults embedded in walls.
+name: "<gradient:#80D8FF:#536DFE>Shield</gradient>"
+icon: SHIELD
+layers:
+  - shape: SHIELD
+    particle: END_ROD
+    count: 12
+    per-tick: 4
+    radius: 0.55
+    height: 0.55
+    speed: 0.06

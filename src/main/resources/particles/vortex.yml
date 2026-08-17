@@ -1,0 +1,12 @@
+# Gentle mist rising softly around the block.
+name: "<gradient:#B0BEC5:#78909C>Mist</gradient>"
+icon: CAMPFIRE
+layers:
+  - shape: VORTEX
+    particle: CAMPFIRE_COSY_SMOKE
+    count: 6
+    per-tick: 2
+    radius: 0.4
+    height: 0.6
+    speed: 0.3
+    extra: 0.0

@@ -1,0 +1,71 @@
+# ============================================================
+#                   SeasonVault messages
+# ============================================================
+# Every message supports MiniMessage formatting and placeholders.
+# {player} {item} {time} {cost} {world} {x} {y} {z} {block}
+# {node} {amount} {slots_used} {slots_total} {slots_bonus} {slots_base}
+
+prefix: "<gradient:#FFD700:#FFA500><bold>SeasonVault</bold></gradient> <dark_gray>»</dark_gray>"
+
+no-permission: "<red>You do not have permission to do this."
+player-only: "<red>This command can only be run by a player."
+unknown-subcommand: "<red>Unknown subcommand. Use <yellow>/vault help</yellow>."
+invalid-player: "<red>Player <gold>{player}</gold> was not found."
+storage-unavailable: "<red>The vault storage is currently unavailable. Please contact an administrator."
+
+help-header: "<gold><bold>SeasonVault help</bold></gold>"
+help-use: "<yellow>/vault</yellow> <gray>- Open your vault</gray>"
+help-admin: "<yellow>/vault admin <player></yellow> <gray>- Inspect a player's vault</gray>"
+help-setblock: "<yellow>/vault setblock</yellow> <gray>- Bind the block you are looking at</gray>"
+help-unsetblock: "<yellow>/vault unsetblock</yellow> <gray>- Unbind the block you are looking at</gray>"
+help-blocks: "<yellow>/vault blocks</yellow> <gray>- List vault blocks / pick particles</gray>"
+help-blacklist: "<yellow>/vault blacklist add|remove|list</yellow> <gray>- Manage the item blacklist</gray>"
+help-clear: "<yellow>/vault clear <player></yellow> <gray>- Clear a player's vault</gray>"
+help-slots: "<yellow>/vault slots [player]</yellow> <gray>- Show a player's slot breakdown</gray>"
+help-reload: "<yellow>/vault reload</yellow> <gray>- Reload the configuration</gray>"
+
+cooldown: "<red>Please wait <gold>{time}s</gold> before opening your vault again."
+economy-open-fail: "<red>You need <gold>{cost}</gold> to open your vault."
+economy-deposit-fail: "<red>You need <gold>{cost}</gold> to deposit this item."
+vault-opened: "<green>Opening your vault..."
+admin-opened: "<green>Opening the vault of <gold>{player}</gold>."
+
+slot-locked: "<red>This slot is locked. You need more vault slots."
+slot-occupied: "<red>This slot is occupied."
+no-shift-click: "<red>Shift-clicking is disabled inside the vault. Use normal clicks."
+
+blacklisted: "<red>You cannot store <gold>{item}</gold> in your vault."
+blacklist-add: "<green>Added <gold>{item}</gold> to the blacklist."
+blacklist-already: "<yellow><gold>{item}</gold> is already blacklisted."
+blacklist-remove: "<green>Removed <gold>{item}</gold> from the blacklist."
+blacklist-not-found: "<yellow><gold>{item}</gold> is not blacklisted."
+blacklist-list: "<gray>Blacklisted items: <white>{items}</white>"
+blacklist-empty: "<gray>The blacklist is empty."
+
+block-set: "<green>Registered vault block at <gold>{world} {x}, {y}, {z}</gold> (<gold>{block}</gold>)."
+block-already: "<yellow>That block is already a vault block."
+block-not-allowed: "<red>This block type is not allowed as a vault block."
+block-unset: "<green>Removed the vault block."
+block-not-found: "<yellow>That block is not a vault block."
+block-no-target: "<red>You are not looking at a block."
+block-list: "<gray>Vault blocks: <white>{items}</white>"
+block-list-empty: "<gray>No vault blocks are registered."
+block-cannot-break: "<red>This is a vault block. Remove it with <yellow>/vault unsetblock</yellow> first."
+blocks-usage: "<gray>Usage: <yellow>/vault blocks list</yellow> <gray>|</gray> <yellow>/vault blocks particle [preset]</yellow>"
+block-particle-set: "<green>Particle preset <gold>{preset}</gold> applied to this vault block."
+block-particle-reset: "<green>Particle preset reset to the default (<gold>{preset}</gold>)."
+block-particle-invalid: "<red>Unknown preset <gold>{preset}</gold>. Use <yellow>/vault blocks particle</yellow> to open the picker."
+particle-gui-title: "<gradient:#FFD700:#FFA500><bold>Vault Particles</bold></gradient>"
+particle-gui-apply: "<gray>Click to apply to the targeted block</gray>"
+particle-gui-default: "<gray>Default</gray> <dark_gray>(config.yml)</dark_gray>"
+
+reloaded: "<green>SeasonVault configuration reloaded."
+vault-cleared: "<green>Cleared the vault of <gold>{player}</gold>."
+
+slots-header: "<gold><bold>Vault slots for {player}</bold></gold>"
+slots-base: "<gray>Base slots: <white>{slots_base}</white>"
+slots-bonus-line: "<gray>Bonus <white>{node}</white>: <green>+{amount}</green>"
+slots-bonus-none: "<gray>Bonus slots: <white>0</white>"
+slots-bonus-saved: "<gray>Bonus slots (saved): <white>{slots_bonus}</white>"
+slots-total: "<gray>Total slots: <white>{slots_total}</white>"
+slots-used: "<gray>Used slots: <white>{slots_used}</white>"

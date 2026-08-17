@@ -1,0 +1,11 @@
+# A simple ring of light orbiting the block.
+name: "<gradient:#00E5FF:#00B8D4>Luminous Halo</gradient>"
+icon: END_CRYSTAL
+layers:
+  - shape: ORBIT
+    particle: END_ROD
+    count: 8
+    per-tick: 3
+    radius: 0.55
+    height: 0.25
+    speed: 0.08

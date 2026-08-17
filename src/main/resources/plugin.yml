@@ -1,0 +1,36 @@
+name: SeasonVault
+version: '${project.version}'
+main: skyxnetwork.net.seasonvault.SeasonVault
+api-version: '1.20'
+load: POSTWORLD
+description: Personal permanent item vault that survives season resets.
+prefix: SeasonVault
+authors: [XPaladiumyX]
+website: https://github.com/XPaladiumyX/SeasonVault
+
+# Soft dependencies only: the plugin fully works without any of them,
+# only the optional features (economy costs, custom blocks, placeholders,
+# DecentHolograms engine) are reduced.
+softdepend: [Vault, ItemsAdder, Oraxen, PlaceholderAPI, DecentHolograms]
+
+commands:
+  vault:
+    description: Open your season vault.
+    usage: /<command> [admin|setblock|unsetblock|blocks|blacklist|clear|slots|reload|help]
+    aliases: [sv, seasonvault]
+
+permissions:
+  seasonvault.use:
+    description: Allows opening your own vault.
+    default: true
+  seasonvault.admin:
+    description: Allows all admin commands.
+    default: op
+    children:
+      seasonvault.use: true
+  seasonvault.blacklist:
+    description: Allows managing the item blacklist.
+    default: op
+
+# NOTE: bonus slot permissions (seasonvault.slots.<x>) are dynamic and are
+# registered at runtime from the "slots.bonus-permissions" map in config.yml.

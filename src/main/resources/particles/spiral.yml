@@ -1,0 +1,11 @@
+# A helix of enchanted runes spiraling around the block.
+name: "<gradient:#7C4DFF:#B388FF>Enchanted Spiral</gradient>"
+icon: AMETHYST_SHARD
+layers:
+  - shape: SPIRAL
+    particle: ENCHANT
+    count: 10
+    per-tick: 4
+    radius: 0.4
+    height: 0.6
+    speed: 0.1

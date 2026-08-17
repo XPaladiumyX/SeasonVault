@@ -1,0 +1,19 @@
+# Golden spiral slowly rotating around the block.
+name: "<gradient:#E1BEE7:#FFD700>Galaxy</gradient>"
+icon: NETHER_STAR
+layers:
+  - shape: GALAXY
+    particle: DUST
+    color: "#FFD700"
+    count: 12
+    per-tick: 4
+    radius: 0.55
+    speed: 0.02
+    extra: 1.0
+  - shape: ORBIT
+    particle: END_ROD
+    count: 2
+    per-tick: 1
+    radius: 0.15
+    height: 0.1
+    speed: 0.04

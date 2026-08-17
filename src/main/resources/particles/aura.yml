@@ -1,0 +1,11 @@
+# Twinkling particles forming a sphere around the block.
+name: "<gradient:#A7FFEB:#18FFFF>Aura</gradient>"
+icon: EXPERIENCE_BOTTLE
+layers:
+  - shape: AURA
+    particle: ENCHANT
+    count: 8
+    per-tick: 3
+    radius: 0.5
+    height: 0.45
+    speed: 0.04

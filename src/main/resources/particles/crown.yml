@@ -1,0 +1,11 @@
+# Luminous crown sitting on top of the block.
+name: "<gradient:#FFD700:#FFF176>Crown</gradient>"
+icon: GOLDEN_HELMET
+layers:
+  - shape: CROWN
+    particle: END_ROD
+    count: 10
+    per-tick: 3
+    radius: 0.45
+    height: 0.4
+    speed: 0.06

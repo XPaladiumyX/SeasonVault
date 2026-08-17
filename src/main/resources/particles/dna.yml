@@ -1,0 +1,11 @@
+# Double helix of light spinning around the block.
+name: "<gradient:#76FF03:#2979FF>Double Helix</gradient>"
+icon: BONE_MEAL
+layers:
+  - shape: DNA
+    particle: END_ROD
+    count: 10
+    per-tick: 3
+    radius: 0.4
+    height: 0.65
+    speed: 0.08

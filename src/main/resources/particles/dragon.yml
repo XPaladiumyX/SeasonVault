@@ -1,0 +1,12 @@
+# Flying dragon circling the block with a flame body and fire breath.
+name: "<gradient:#FF1744:#FF9100>Dragon</gradient>"
+icon: DRAGON_HEAD
+layers:
+  - shape: DRAGON
+    particle: FLAME
+    head-particle: SOUL_FIRE_FLAME
+    count: 8
+    per-tick: 8
+    radius: 0.7
+    height: 0.35
+    speed: 0.04

@@ -1,0 +1,11 @@
+# Rings of fire expanding slowly around the block.
+name: "<gradient:#FF6D00:#FFAB40>Fire Waves</gradient>"
+icon: SUNFLOWER
+layers:
+  - shape: PULSE
+    particle: FLAME
+    count: 6
+    per-tick: 2
+    radius: 0.6
+    height: 0.25
+    speed: 0.1

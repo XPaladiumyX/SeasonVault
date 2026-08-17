@@ -1,0 +1,8 @@
+# ============================================================
+#              SeasonVault vault blocks (data file)
+# ============================================================
+# Managed automatically by the plugin. Bind/unbind blocks in-game
+# with /vault setblock and /vault unsetblock.
+# Each entry: world, x, y, z and the bound type.
+# Type format: vanilla:MATERIAL, itemsadder:<namespaced_id>, oraxen:<id>
+blocks: []

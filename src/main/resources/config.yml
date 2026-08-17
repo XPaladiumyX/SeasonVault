@@ -1,0 +1,154 @@
+# ============================================================
+#                       SeasonVault config
+# ============================================================
+# SeasonVault gives every player a personal vault whose contents
+# survive season resets: the plugin only ever reads/writes its own
+# files (config.yml, messages.yml, vault-blocks.yml, the database and
+# logs/), so wiping the world, player data or economy does NOT touch it.
+#
+# All player-facing text lives in messages.yml and supports MiniMessage
+# formatting: <red>text</red>, <#FF0000>hex colors</#FF0000>,
+# <gradient:#FFD700:#FFA500>gradients</gradient>, <bold>, <italic>, ...
+# Placeholders used in messages:
+# {player} {item} {time} {cost} {world} {x} {y} {z} {block} {node} {amount}
+# {slots_used} {slots_total} {slots_bonus} {slots_base}
+#
+# NOTE: adding/removing blacklist entries in-game rewrites this file,
+# which strips the comments (a Bukkit YAML limitation). Use the in-game
+# commands (/vault blacklist add|remove) so you never edit YAML by hand.
+
+storage:
+  # Storage backend: "sqlite" (default - works out of the box with zero setup,
+  # a single file inside /plugins/SeasonVault/) or "mysql" (recommended for
+  # production servers; fill in the credentials below).
+  type: sqlite
+  sqlite:
+    # Database file, relative to /plugins/SeasonVault/
+    file: "vault.db"
+  mysql:
+    host: "localhost"
+    port: 3306
+    database: "seasonvault"
+    username: "root"
+    password: ""
+    # HikariCP connection pool size.
+    pool-size: 5
+    ssl: false
+    # Optional list of "key=value" JDBC properties, e.g. "serverTimezone=UTC"
+    extra-properties: []
+  # Open vaults are auto-saved every N ticks (20 ticks = 1 second).
+  # They are also always saved when the GUI closes and on server shutdown.
+  save-interval-ticks: 1200
+
+slots:
+  # Free slots for every player.
+  default-slots: 9
+  # Hard cap, whatever the permissions say.
+  max-slots: 500
+  # Dynamic, additive bonus slots sold through permissions.
+  # A player gets base + the sum of every permission they hold.
+  # Example: a player with seasonvault.slots.9 AND seasonvault.slots.18
+  # has default-slots + 9 + 18 slots.
+  bonus-permissions:
+    "seasonvault.slots.9": 9
+    "seasonvault.slots.18": 18
+    "seasonvault.slots.27": 27
+    "seasonvault.slots.36": 36
+
+blacklist:
+  # Items that can never be stored in a vault. Formats:
+  #   vanilla:<MATERIAL>          e.g. vanilla:DIAMOND, vanilla:NETHERITE_INGOT
+  #   itemsadder:<namespaced_id>  e.g. itemsadder:ruby:ruby
+  #   oraxen:<id>                 e.g. oraxen:amethyst_sword
+  # Manage in-game with /vault blacklist add|remove (item in your hand).
+  items:
+    - "vanilla:BEDROCK"
+
+gui:
+  # Inventory title, MiniMessage supported.
+  title: "<gradient:#FFD700:#FFA500><bold>Season Vault</bold></gradient>"
+  # Number of rows (1-6). Vaults bigger than the GUI are paged.
+  rows: 6
+  # Decorative item shown in empty (unlocked) slots.
+  filler:
+    material: GRAY_STAINED_GLASS_PANE
+    # Optional custom decorative item, e.g. "itemsadder:ruby:ruby" or "oraxen:emerald".
+    custom-id: ""
+    model-data: 0
+    name: "<dark_gray>"
+  # Item shown beyond the player's capacity: clearly signals locked slots.
+  locked-slot:
+    material: BARRIER
+    name: "<red><bold>Locked</bold></red>"
+    lore:
+      - "<dark_gray>----------------"
+      - "<gray>Purchase more slots"
+      - "<gray>in the store!"
+  previous-page:
+    material: ARROW
+    name: "<yellow>Previous page"
+  next-page:
+    material: ARROW
+    name: "<yellow>Next page"
+
+vault-block:
+  # Admin binds a block by looking at it and running /vault setblock.
+  # Leave empty to allow every block type; otherwise list vanilla MATERIALS
+  # (e.g. CHEST, ENDER_CHEST) and/or custom ids (itemsadder:..., oraxen:...).
+  allowed-types: []
+  particle:
+    enabled: true
+    # Engine update interval in ticks (20 ticks = 1 second). 2-4 gives smooth
+    # animation. Every preset already limits how many particles it spawns
+    # per tick (per-tick in each preset file), so the global budget stays low.
+    interval-ticks: 3
+    # Preset applied to vault blocks. Either "simple" (the legacy settings below)
+    # or the name of any file in plugins/SeasonVault/particles/ (without .yml):
+    # flame, orbit, double-orbit, spiral, dragon, heart, shield, dna, vortex,
+    # galaxy, pulse, crown, aura.
+    # Per-block override in-game: /vault blocks particle
+    default-preset: "orbit"
+    # The settings below only apply to the built-in "simple" preset:
+    type: FLAME
+    count: 1
+    offset-x: 0.3
+    offset-y: 0.3
+    offset-z: 0.3
+    extra: 0.0
+  hologram:
+    enabled: true
+    # BUILTIN (lightweight armor-stand holograms, zero dependencies)
+    # or DECENTHOLOGRAMS (uses DecentHolograms if installed).
+    engine: BUILTIN
+    # Vertical spacing between lines (BUILTIN engine only).
+    line-height: 0.28
+    # MiniMessage supported.
+    lines:
+      - "<gold><bold>Season Vault</bold></gold>"
+      - "<gray>Right-click to open"
+
+cooldowns:
+  # NOTE: a hardcoded 1 second anti-spam cooldown is ALWAYS active on every
+  # vault open and cannot be disabled.
+  extra-cooldown:
+    # Optional additional cooldown between opens, on top of the base 1 second.
+    enabled: false
+    seconds: 30
+
+economy:
+  # Requires Vault + an economy plugin. Costs never apply to admins
+  # inspecting someone else's vault (read-only view).
+  enabled: false
+  # Charged every time a player opens their own vault (0 = free).
+  open-cost: 0.0
+  # Charged per deposit action (0 = free).
+  deposit-cost: 0.0
+
+logging:
+  # Every deposit/withdrawal is written to /plugins/SeasonVault/logs/,
+  # never to the console.
+  enabled: true
+  # One file per day: 2026-08-17.log
+  date-pattern: "yyyy-MM-dd"
+  # Delete log files older than this many days (0 = keep forever).
+  retention-days: 30
