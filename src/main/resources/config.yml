@@ -45,15 +45,21 @@ slots:
   default-slots: 9
   # Hard cap, whatever the permissions say.
   max-slots: 500
-  # Dynamic, additive bonus slots sold through permissions.
+  # Dynamic, additive bonus slots granted through permissions.
   # A player gets base + the sum of every permission they hold.
   # Example: a player with seasonvault.slots.9 AND seasonvault.slots.18
   # has default-slots + 9 + 18 slots.
   bonus-permissions:
-    "seasonvault.slots.9": 9
-    "seasonvault.slots.18": 18
-    "seasonvault.slots.27": 27
-    "seasonvault.slots.36": 36
+    - permission: "seasonvault.slots.9"
+      slots: 9
+    - permission: "seasonvault.slots.18"
+      slots: 18
+    - permission: "seasonvault.slots.27"
+      slots: 27
+    - permission: "seasonvault.slots.36"
+      slots: 36
+    - permission: "seasonvault.slots.50"
+      slots: 50
 
 blacklist:
   # Items that can never be stored in a vault. Formats:
@@ -67,7 +73,9 @@ blacklist:
 gui:
   # Inventory title, MiniMessage supported.
   title: "<gradient:#FFD700:#FFA500><bold>Season Vault</bold></gradient>"
-  # Number of rows (1-6). Vaults bigger than the GUI are paged.
+  # Number of rows (1-6). Acts as a hard cap on GUI size.
+  # The actual GUI size is determined by max-slots (rounded up to fit),
+  # but never exceeds this value. Vaults bigger than the GUI are paged.
   rows: 6
   # Decorative item shown in empty (unlocked) slots.
   filler:

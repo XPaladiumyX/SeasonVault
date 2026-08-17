@@ -146,6 +146,14 @@ public final class VaultCommand implements CommandExecutor, TabCompleter {
             case "slots":
                 plugin.getVaultManager().showSlots(sender, args);
                 return true;
+            case "reclaim": {
+                if (!(sender instanceof Player player)) {
+                    plugin.getMessages().send(sender, "player-only");
+                    return true;
+                }
+                plugin.getVaultManager().reclaimOverflow(player);
+                return true;
+            }
             case "help":
                 sendHelp(sender);
                 return true;
@@ -217,6 +225,7 @@ public final class VaultCommand implements CommandExecutor, TabCompleter {
         plugin.getMessages().send(sender, "help-header");
         sendHelpLine(sender, "help-use", null);
         sendHelpLine(sender, "help-slots", "seasonvault.use");
+        sendHelpLine(sender, "help-reclaim", "seasonvault.use");
         sendHelpLine(sender, "help-admin", "seasonvault.admin");
         sendHelpLine(sender, "help-setblock", "seasonvault.admin");
         sendHelpLine(sender, "help-unsetblock", "seasonvault.admin");
@@ -250,6 +259,7 @@ public final class VaultCommand implements CommandExecutor, TabCompleter {
             addIfPermitted(sender, completions, "reload", "seasonvault.admin");
             addIfPermitted(sender, completions, "clear", "seasonvault.admin");
             addIfPermitted(sender, completions, "slots", "seasonvault.use");
+            addIfPermitted(sender, completions, "reclaim", "seasonvault.use");
             completions.add("help");
             return filter(completions, args[0]);
         }

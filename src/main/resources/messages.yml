@@ -22,6 +22,7 @@ help-blocks: "<yellow>/vault blocks</yellow> <gray>- List vault blocks / pick pa
 help-blacklist: "<yellow>/vault blacklist add|remove|list</yellow> <gray>- Manage the item blacklist</gray>"
 help-clear: "<yellow>/vault clear <player></yellow> <gray>- Clear a player's vault</gray>"
 help-slots: "<yellow>/vault slots [player]</yellow> <gray>- Show a player's slot breakdown</gray>"
+help-reclaim: "<yellow>/vault reclaim</yellow> <gray>- Retrieve overflow items from reduced vault</gray>"
 help-reload: "<yellow>/vault reload</yellow> <gray>- Reload the configuration</gray>"
 
 cooldown: "<red>Please wait <gold>{time}s</gold> before opening your vault again."
@@ -69,3 +70,8 @@ slots-bonus-none: "<gray>Bonus slots: <white>0</white>"
 slots-bonus-saved: "<gray>Bonus slots (saved): <white>{slots_bonus}</white>"
 slots-total: "<gray>Total slots: <white>{slots_total}</white>"
 slots-used: "<gray>Used slots: <white>{slots_used}</white>"
+
+overflow-given: "<green>All overflow items have been added to your inventory."
+overflow-reminder: "<yellow>You have <gold>{count}</gold> overflow items waiting! Your vault was resized. Use <white>/vault reclaim</white> when you have space in your inventory."
+overflow-partial: "<yellow>Some items were added to your inventory. <gold>{count}</gold> items remain in overflow — use <white>/vault reclaim</white> when you have more space."
+overflow-empty: "<green>You have no overflow items waiting."

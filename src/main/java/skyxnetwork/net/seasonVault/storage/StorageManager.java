@@ -6,12 +6,16 @@ import skyxnetwork.net.seasonvault.SeasonVault;
 import skyxnetwork.net.seasonvault.data.VaultData;
 import skyxnetwork.net.seasonvault.util.ItemSerializer;
 
+import org.bukkit.inventory.ItemStack;
+
 import java.io.File;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -103,8 +107,13 @@ public final class StorageManager {
                     + "bonus_slots INT NOT NULL DEFAULT 0, "
                     + "updated_at BIGINT NOT NULL DEFAULT 0"
                     + ")");
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS seasonvault_overflow ("
+                    + "player_uuid VARCHAR(36) NOT NULL PRIMARY KEY, "
+                    + "overflow_data " + column + " NOT NULL, "
+                    + "updated_at BIGINT NOT NULL DEFAULT 0"
+                    + ")");
         } catch (SQLException e) {
-            throw new RuntimeException("Failed to create the SeasonVault table.", e);
+            throw new RuntimeException("Failed to create SeasonVault tables.", e);
         }
     }
 
@@ -226,6 +235,92 @@ public final class StorageManager {
                 statement.executeUpdate();
             }
         }
+    }
+
+    // --------------------------------------------------------------- overflow
+
+    public CompletableFuture<Map<Integer, ItemStack>> loadOverflow(UUID uuid) {
+        return CompletableFuture.supplyAsync(() -> loadOverflowSync(uuid), executor);
+    }
+
+    private Map<Integer, ItemStack> loadOverflowSync(UUID uuid) {
+        Map<Integer, ItemStack> items = new HashMap<>();
+        if (!available) return items;
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT overflow_data FROM seasonvault_overflow WHERE player_uuid = ?")) {
+            statement.setString(1, uuid.toString());
+            try (ResultSet result = statement.executeQuery()) {
+                if (result.next()) {
+                    items.putAll(ItemSerializer.deserializeVault(result.getString("overflow_data")));
+                }
+            }
+        } catch (SQLException e) {
+            plugin.getLogger().log(Level.SEVERE, "Failed to load overflow data for " + uuid, e);
+        }
+        return items;
+    }
+
+    public CompletableFuture<Void> saveOverflow(UUID uuid, Map<Integer, ItemStack> items) {
+        return CompletableFuture.runAsync(() -> {
+            String serialized = ItemSerializer.serializeVault(items);
+            long now = System.currentTimeMillis();
+            try (Connection connection = dataSource.getConnection()) {
+                if (mysql) {
+                    try (PreparedStatement statement = connection.prepareStatement(
+                            "INSERT INTO seasonvault_overflow (player_uuid, overflow_data, updated_at) "
+                                    + "VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE overflow_data = ?, updated_at = ?")) {
+                        statement.setString(1, uuid.toString());
+                        statement.setString(2, serialized);
+                        statement.setLong(3, now);
+                        statement.setString(4, serialized);
+                        statement.setLong(5, now);
+                        statement.executeUpdate();
+                    }
+                } else {
+                    try (PreparedStatement statement = connection.prepareStatement(
+                            "INSERT OR REPLACE INTO seasonvault_overflow "
+                                    + "(player_uuid, overflow_data, updated_at) VALUES (?, ?, ?)")) {
+                        statement.setString(1, uuid.toString());
+                        statement.setString(2, serialized);
+                        statement.setLong(3, now);
+                        statement.executeUpdate();
+                    }
+                }
+            } catch (SQLException e) {
+                plugin.getLogger().log(Level.SEVERE, "Failed to save overflow data for " + uuid, e);
+            }
+        }, executor);
+    }
+
+    public CompletableFuture<Void> clearOverflow(UUID uuid) {
+        return CompletableFuture.runAsync(() -> {
+            if (!available) return;
+            try (Connection connection = dataSource.getConnection();
+                 PreparedStatement statement = connection.prepareStatement(
+                         "DELETE FROM seasonvault_overflow WHERE player_uuid = ?")) {
+                statement.setString(1, uuid.toString());
+                statement.executeUpdate();
+            } catch (SQLException e) {
+                plugin.getLogger().log(Level.SEVERE, "Failed to clear overflow data for " + uuid, e);
+            }
+        }, executor);
+    }
+
+    public CompletableFuture<Boolean> hasOverflow(UUID uuid) {
+        return CompletableFuture.supplyAsync(() -> {
+            if (!available) return false;
+            try (Connection connection = dataSource.getConnection();
+                 PreparedStatement statement = connection.prepareStatement(
+                         "SELECT 1 FROM seasonvault_overflow WHERE player_uuid = ?")) {
+                statement.setString(1, uuid.toString());
+                try (ResultSet result = statement.executeQuery()) {
+                    return result.next();
+                }
+            } catch (SQLException e) {
+                return false;
+            }
+        }, executor);
     }
 
     public void shutdown() {

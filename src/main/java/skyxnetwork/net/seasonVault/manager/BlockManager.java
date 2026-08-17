@@ -109,8 +109,8 @@ public final class BlockManager {
                 String particle = map.get("particle") == null ? DEFAULT_PRESET
                         : String.valueOf(map.get("particle"));
                 VaultBlock block = new VaultBlock(world, x, y, z, type, particle);
-                block.spawnHologram();
                 blocks.put(block.key(), block);
+                plugin.getServer().getScheduler().runTaskLater(plugin, block::spawnHologram, 40L);
                 if (!type.startsWith("vanilla:")) {
                     String prefix = type.substring(0, type.indexOf(':'));
                     if (!plugin.getCustomItemManager().hasProvider(prefix)) {

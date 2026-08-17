@@ -23,8 +23,18 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 
 /**
- * Custom vault GUI: rendering (filler/locked/navigation items), paging beyond 53
- * slots, and deposit/withdraw handling with blacklist and economy checks.
+ * Custom vault GUI: rendering (filler/locked/navigation items), paging beyond
+ * one page of slots, and deposit/withdraw handling with blacklist and economy
+ * checks.
+ *
+ * <p>Navigation layout (when paged):
+ * <pre>
+ *   [ 0] [ 1] [ 2] [ 3] [ 4] [ 5] [ 6] [ 7] [ 8]
+ *   ...
+ *   [Prev] [ ..items.. ] [Next]
+ * </pre>
+ * Previous-page button is at the first slot of the last row,
+ * Next-page button is at the last slot of the last row.</p>
  *
  * <p>The {@link Session#data} map is the single source of truth; the inventory
  * only mirrors it. Every click in the top inventory is cancelled and handled
@@ -35,16 +45,7 @@ public final class VaultGuiManager {
 
     private final SeasonVault plugin;
     private final Map<UUID, Session> sessions = new HashMap<>();
-    /**
-     * Snapshots whose save failed (database hiccup, ...). They are retried on
-     * every auto-save tick and at shutdown, so data is never dropped from
-     * memory until a write actually succeeds.
-     */
     private final Map<UUID, VaultData> pendingSaves = new ConcurrentHashMap<>();
-    /**
-     * Version of the last save submitted per owner. Prevents a stale retry
-     * (older snapshot) from ever overwriting newer data on disk.
-     */
     private final Map<UUID, Integer> saveVersions = new ConcurrentHashMap<>();
 
     public VaultGuiManager(SeasonVault plugin) {
@@ -64,6 +65,20 @@ public final class VaultGuiManager {
         int slotsPerPage;
         boolean paged;
         Inventory inventory;
+
+        /** Physical inventory slot of the Previous-page button (-1 when not paged). */
+        int navPrev;
+        /** Physical inventory slot of the Next-page button (-1 when not paged). */
+        int navNext;
+
+        /** Built once per open; reused on every render. */
+        ItemStack cachedLocked;
+        ItemStack cachedFiller;
+        ItemStack cachedPrev;
+        ItemStack cachedNext;
+
+        /** Dirty flag: set on every mutation, cleared by saveAsync. */
+        boolean dirty;
     }
 
     public boolean isSession(UUID viewer) {
@@ -86,12 +101,24 @@ public final class VaultGuiManager {
         session.data = data;
         session.capacity = capacity;
 
-        int rows = plugin.getConfigManager().getGuiRows();
+        int guiMaxRows = plugin.getConfigManager().getGuiRows();
+        int maxSlots = plugin.getConfigManager().getMaxSlots();
+        int neededRows = (int) Math.ceil(maxSlots / 9.0);
+        int rows = Math.max(1, Math.min(guiMaxRows, neededRows));
         session.pageSize = rows * 9;
-        // When the vault is bigger than the GUI, the last two slots of the last
-        // row become the previous/next page buttons.
-        session.paged = capacity > session.pageSize;
-        session.slotsPerPage = session.paged ? session.pageSize - 2 : session.pageSize;
+        session.paged = rows > 1 && capacity > (rows - 1) * 9;
+
+        // When paged: items fill all rows EXCEPT the last one.
+        // Last row = Prev (left) + filler + Next (right).
+        // When NOT paged: all rows are item/locked area, no nav.
+        session.slotsPerPage = session.paged ? (rows - 1) * 9 : session.pageSize;
+        session.navPrev = session.paged ? (rows - 1) * 9 : -1;
+        session.navNext = session.paged ? session.pageSize - 1 : -1;
+
+        session.cachedLocked = buildLockedItem();
+        session.cachedFiller = buildFillerItem();
+        session.cachedPrev = buildNavItem(true);
+        session.cachedNext = buildNavItem(false);
 
         session.inventory = Bukkit.createInventory(null, session.pageSize,
                 TextUtil.parse(plugin.getConfigManager().getGuiTitle()));
@@ -103,33 +130,53 @@ public final class VaultGuiManager {
     // ------------------------------------------------------------------ render
 
     private void render(Session session) {
-        ItemStack locked = buildLockedItem();
-        ItemStack filler = buildFillerItem();
-        ItemStack previous = buildNavItem(true);
-        ItemStack next = buildNavItem(false);
+        boolean hasNext = hasNextPage(session);
+        boolean hasPrev = session.page > 0;
+        int navPrev = session.navPrev;
+        int navNext = session.navNext;
 
         for (int i = 0; i < session.pageSize; i++) {
-            ItemStack item;
-            if (session.paged && i == session.pageSize - 2) {
-                item = session.page > 0 ? previous : locked;
-            } else if (session.paged && i == session.pageSize - 1) {
-                item = hasNextPage(session) ? next : locked;
+            ItemStack desired;
+            if (session.paged && i == navPrev) {
+                desired = hasPrev ? session.cachedPrev : session.cachedFiller;
+            } else if (session.paged && i == navNext) {
+                desired = hasNext ? session.cachedNext : session.cachedFiller;
+            } else if (session.paged && i >= navPrev) {
+                // Last row, non-nav slot = filler
+                desired = session.cachedFiller;
             } else {
-                int global = session.page * session.slotsPerPage + i;
+                int global = session.paged
+                        ? session.page * session.slotsPerPage + i
+                        : i;
                 if (global >= session.capacity) {
-                    item = locked;
+                    desired = session.cachedLocked;
                 } else {
                     ItemStack stored = session.data.getItems().get(global);
-                    item = stored == null ? filler : stored;
+                    desired = stored == null ? session.cachedFiller : stored;
                 }
             }
-            session.inventory.setItem(i, item == null ? null : item.clone());
+            ItemStack clone = desired == null ? null : desired.clone();
+            if (!itemMatch(session.inventory.getItem(i), clone)) {
+                session.inventory.setItem(i, clone);
+            }
         }
+    }
+
+    /**
+     * Lightweight comparison to avoid unnecessary setItem calls (which each
+     * trigger a packet to the client).
+     */
+    private static boolean itemMatch(ItemStack a, ItemStack b) {
+        if (a == null) return b == null;
+        if (b == null) return false;
+        return a.equals(b);
     }
 
     private boolean hasNextPage(Session session) {
         return (session.page + 1) * session.slotsPerPage < session.capacity;
     }
+
+    // --------------------------------------------------------- item builders
 
     private ItemStack buildLockedItem() {
         var cfg = plugin.getConfigManager();
@@ -150,11 +197,6 @@ public final class VaultGuiManager {
         return buildGuiItem(material, name, null, null, 0);
     }
 
-    /**
-     * Builds a decorative GUI item: a custom ItemsAdder/Oraxen item when a
-     * custom-id is configured, otherwise a vanilla material with optional
-     * display name, lore and custom model data.
-     */
     private ItemStack buildGuiItem(Material material, String name, List<String> lore,
                                    String customId, int modelData) {
         if (customId != null && !customId.isEmpty()) {
@@ -189,9 +231,6 @@ public final class VaultGuiManager {
      *
      * @return true when the click belonged to a vault GUI (and was consumed)
      */
-    // setCursor is marked deprecated by modern Paper API snapshots in favor of
-    // setCurrentItem, but the old method is what exists on 1.20.1 server builds -
-    // the oldest runtime we support - so it is kept on purpose.
     @SuppressWarnings("deprecation")
     public boolean handleClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return false;
@@ -200,10 +239,7 @@ public final class VaultGuiManager {
 
         Inventory top = event.getView().getTopInventory();
 
-        if (event.getRawSlot() >= top.getSize()) {
-            // Clicks in the player's own inventory: only block shift-clicks and
-            // double-clicks, which would move items into (or collect filler items
-            // from) the vault GUI and bypass our slot management.
+        if (event.getRawSlot() >= top.getSize() || event.getRawSlot() < 0) {
             ClickType type = event.getClick();
             if (type == ClickType.SHIFT_LEFT || type == ClickType.SHIFT_RIGHT
                     || type == ClickType.DOUBLE_CLICK) {
@@ -215,28 +251,37 @@ public final class VaultGuiManager {
 
         // Everything inside the vault GUI is fully controlled by the plugin.
         event.setCancelled(true);
-        if (session.adminView) {
-            return true;
-        }
 
         int slot = event.getSlot();
-        if (session.paged && slot == session.pageSize - 1) {
+
+        // --- navigation buttons (allowed for both normal and admin view) ---
+        if (session.paged && slot == session.navNext) {
             if (hasNextPage(session)) {
                 session.page++;
                 render(session);
             }
             return true;
         }
-        if (session.paged && slot == session.pageSize - 2) {
+        if (session.paged && slot == session.navPrev) {
             if (session.page > 0) {
                 session.page--;
                 render(session);
             }
             return true;
         }
+        // Last row filler slots (when paged) — consume silently
+        if (session.paged && slot >= session.navPrev) {
+            return true;
+        }
 
-        int global = session.page * session.slotsPerPage + slot;
-        if (global >= session.capacity) {
+        if (session.adminView) {
+            return true;
+        }
+
+        int global = session.paged
+                ? session.page * session.slotsPerPage + slot
+                : slot;
+        if (global < 0 || global >= session.capacity) {
             plugin.getMessages().send(player, "slot-locked");
             return true;
         }
@@ -250,17 +295,15 @@ public final class VaultGuiManager {
         ItemStack current = session.data.getItems().get(global);
 
         if (cursor == null || cursor.getType().isAir()) {
-            // Withdraw: pick the stored item up with the cursor.
+            // Withdraw
             if (current == null) return true;
             event.setCursor(current.clone());
             session.data.getItems().remove(global);
             plugin.getLogManager().log(LogManager.LogAction.WITHDRAW,
                     session.owner, player.getName(), current, global);
             plugin.getVaultManager().updateUsedSlots(session.owner, session.data.getItems().size());
-            // Persist IMMEDIATELY on every mutation: even a hard crash right after
-            // this click cannot lose the item (see class-level save pipeline).
-            saveAsync(session);
-            render(session);
+            markDirty(session);
+            renderSingleSlot(session, slot, global);
             return true;
         }
 
@@ -272,8 +315,8 @@ public final class VaultGuiManager {
             plugin.getLogManager().log(LogManager.LogAction.DEPOSIT,
                     session.owner, player.getName(), cursor, global);
             plugin.getVaultManager().updateUsedSlots(session.owner, session.data.getItems().size());
-            saveAsync(session);
-            render(session);
+            markDirty(session);
+            renderSingleSlot(session, slot, global);
             return true;
         }
 
@@ -298,14 +341,26 @@ public final class VaultGuiManager {
         deposited.setAmount(moved);
         plugin.getLogManager().log(LogManager.LogAction.DEPOSIT,
                 session.owner, player.getName(), deposited, global);
-        saveAsync(session);
-        render(session);
+        markDirty(session);
+        renderSingleSlot(session, slot, global);
         return true;
     }
 
     /**
-     * Blacklist + economy checks shared by every deposit path.
+     * Updates only the single physical slot that was modified by a
+     * deposit/withdraw/merge — avoids a full54-slot re-render.
      */
+    private void renderSingleSlot(Session session, int physicalSlot, int global) {
+        ItemStack stored = session.data.getItems().get(global);
+        ItemStack item;
+        if (global < 0 || global >= session.capacity) {
+            item = session.cachedLocked;
+        } else {
+            item = stored == null ? session.cachedFiller : stored;
+        }
+        session.inventory.setItem(physicalSlot, item == null ? null : item.clone());
+    }
+
     private boolean canDeposit(Player player, ItemStack cursor) {
         if (plugin.getBlacklistManager().isBlacklisted(cursor)) {
             Map<String, String> placeholders = new HashMap<>();
@@ -325,18 +380,12 @@ public final class VaultGuiManager {
 
     // -------------------------------------------------------------------- drag
 
-    /**
-     * @return true when the drag touched a vault GUI (and was consumed)
-     */
     public boolean handleDrag(int rawSlot, Inventory topInventory) {
         return rawSlot < topInventory.getSize();
     }
 
     // ------------------------------------------------------------------- close
 
-    /**
-     * Removes the session (GUI closed / player quit) and schedules an async save.
-     */
     public void handleClose(Player viewer) {
         Session session = sessions.remove(viewer.getUniqueId());
         if (session != null && !session.adminView) {
@@ -346,23 +395,21 @@ public final class VaultGuiManager {
 
     // -------------------------------------------------------------------- save
 
+    private void markDirty(Session session) {
+        session.dirty = true;
+        // Schedule a deferred save so rapid clicks collapse into one snapshot.
+        plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+            if (session.dirty) {
+                session.dirty = false;
+                saveAsync(session);
+            }
+        }, 4L); // 200 ms debounce
+    }
+
     /**
-     * The complete save pipeline:
-     *
-     * 1. Every deposit/withdraw/merge triggers an immediate save.
-     * 2. Snapshots are cloned on the main thread; serialization + JDBC write run
-     *    on the storage's single worker thread, so saves for one player always
-     *    execute in submission order (last write = newest state, no corruption).
-     * 3. If a write fails, the snapshot goes into {@link #pendingSaves} and is
-     *    retried on every auto-save tick and at shutdown - an item is never
-     *    dropped from memory until the database acknowledged the write.
-     * 4. {@link #saveVersions} guarantees a stale retry can never overwrite a
-     *    newer snapshot that saved successfully in the meantime.
-     *
-     * Result: closing the GUI, quitting, kicks, bans, /vault reload, plugin
-     * reloads and /stop all persist everything; a hard crash (kill -9, power
-     * loss) can lose at most the few milliseconds between the very last click
-     * and its write.
+     * Clones the session data off the hot path and hands it to the storage
+     * worker. The clone happens on the main thread (required for thread safety
+     * with the live HashMap) but only when there is actually something to write.
      */
     private void saveAsync(Session session) {
         VaultData snapshot = new VaultData();
@@ -381,8 +428,6 @@ public final class VaultGuiManager {
     private void saveSnapshot(UUID owner, VaultData snapshot) {
         int version = saveVersions.merge(owner, 1, Integer::sum);
         plugin.getStorageManager().save(owner, snapshot).whenComplete((result, error) -> {
-            // The storage worker thread guarantees FIFO completion order, so only
-            // the result of the NEWEST submission may touch the retry state.
             if (saveVersions.getOrDefault(owner, 0) != version) {
                 return;
             }
@@ -397,25 +442,18 @@ public final class VaultGuiManager {
         });
     }
 
-    /**
-     * Periodic auto-save of every open vault (config: storage.save-interval-ticks)
-     * and retry of any previously failed save.
-     */
     public void saveOpenSessions() {
         for (Map.Entry<UUID, VaultData> entry : new ArrayList<>(pendingSaves.entrySet())) {
             saveSnapshot(entry.getKey(), entry.getValue());
         }
         for (Session session : new ArrayList<>(sessions.values())) {
             if (!session.adminView) {
+                session.dirty = false;
                 saveAsync(session);
             }
         }
     }
 
-    /**
-     * Synchronous save of all open vaults and pending retries, used during
-     * plugin shutdown where an async write could be cancelled before finishing.
-     */
     public void saveOpenSessionsBlocking() {
         for (Session session : new ArrayList<>(sessions.values())) {
             if (session.adminView) continue;

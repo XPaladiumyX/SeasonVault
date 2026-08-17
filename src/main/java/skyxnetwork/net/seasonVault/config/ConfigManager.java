@@ -91,14 +91,44 @@ public final class ConfigManager {
     /**
      * Dynamic map of bonus slot permissions (node -&gt; bonus amount).
      * Preserves file order so the slot breakdown reads naturally.
+     *
+     * <p>Supports two config formats:
+     * <ul>
+     *   <li>New format (list): {@code [{permission: "node", slots: 9}, ...]}</li>
+     *   <li>Legacy format (map): {@code {"node": 9, ...}} — kept for backward compat</li>
+     * </ul>
      */
     public Map<String, Integer> getBonusPermissions() {
         Map<String, Integer> map = new LinkedHashMap<>();
+
+        // New format: list of maps (avoids Bukkit's dotted-key path issue)
+        List<?> list = config.getList("slots.bonus-permissions");
+        if (list != null) {
+            for (Object entry : list) {
+                if (!(entry instanceof Map)) continue;
+                Map<?, ?> m = (Map<?, ?>) entry;
+                String perm = String.valueOf(m.get("permission"));
+                Object slotsObj = m.get("slots");
+                int slots = slotsObj instanceof Number ? ((Number) slotsObj).intValue() : 0;
+                if (!perm.isEmpty() && slots > 0) {
+                    map.put(perm, slots);
+                }
+            }
+            if (!map.isEmpty()) return map;
+        }
+
+        // Legacy format fallback: map with dotted keys
+        // Bukkit YAML splits dotted keys into nested paths, so
+        // "seasonvault.slots.9": 9 becomes seasonvault -> slots -> 9 = 9.
+        // We must use getKeys(true) to walk the full tree and find integer leaves.
         ConfigurationSection section = config.getConfigurationSection("slots.bonus-permissions");
         if (section == null) return map;
-        for (String key : section.getKeys(false)) {
-            int bonus = section.getInt(key, 0);
-            if (bonus > 0) map.put(key, bonus);
+        for (String path : section.getKeys(true)) {
+            Object val = section.get(path);
+            if (val instanceof Number) {
+                int bonus = ((Number) val).intValue();
+                if (bonus > 0) map.put(path, bonus);
+            }
         }
         return map;
     }

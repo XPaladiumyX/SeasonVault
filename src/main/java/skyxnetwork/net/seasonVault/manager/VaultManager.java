@@ -4,6 +4,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 import skyxnetwork.net.seasonvault.SeasonVault;
 import skyxnetwork.net.seasonvault.data.VaultData;
 
@@ -97,8 +98,15 @@ public final class VaultManager {
 
     private void loadAndOpen(Player viewer, UUID owner, boolean adminView, String ownerName) {
         plugin.getStorageManager().load(owner).thenAcceptAsync(data -> {
+            int capacity = capacityOf(owner, data);
+            // Check for overflow (only for non-admin view)
+            if (!adminView) {
+                handleOverflow(viewer, data, capacity);
+                // Recalculate capacity after overflow removal
+                capacity = capacityOf(owner, data);
+            }
             updateUsedSlots(owner, data.getItems().size());
-            plugin.getGuiManager().open(viewer, owner, adminView, data, capacityOf(owner, data));
+            plugin.getGuiManager().open(viewer, owner, adminView, data, capacity);
             if (adminView) {
                 Map<String, String> placeholders = new HashMap<>();
                 placeholders.put("player", ownerName);
@@ -128,10 +136,12 @@ public final class VaultManager {
 
     /**
      * Sums the bonuses of every granted slot permission (additive by design).
+     * Only permissions listed in config.yml bonus-permissions are considered.
      */
     public int computeBonusSlots(Player player) {
         int bonus = 0;
-        for (Map.Entry<String, Integer> entry : plugin.getConfigManager().getBonusPermissions().entrySet()) {
+        Map<String, Integer> configPerms = plugin.getConfigManager().getBonusPermissions();
+        for (Map.Entry<String, Integer> entry : configPerms.entrySet()) {
             if (player.hasPermission(entry.getKey())) {
                 bonus += entry.getValue();
             }
@@ -141,10 +151,12 @@ public final class VaultManager {
 
     /**
      * The exact bonus nodes granted to a player, used by /vault slots.
+     * Only permissions listed in config.yml bonus-permissions are checked.
      */
     public List<Map.Entry<String, Integer>> grantedBonusNodes(Player player) {
         List<Map.Entry<String, Integer>> granted = new ArrayList<>();
-        for (Map.Entry<String, Integer> entry : plugin.getConfigManager().getBonusPermissions().entrySet()) {
+        Map<String, Integer> configPerms = plugin.getConfigManager().getBonusPermissions();
+        for (Map.Entry<String, Integer> entry : configPerms.entrySet()) {
             if (player.hasPermission(entry.getKey())) {
                 granted.add(entry);
             }
@@ -221,6 +233,130 @@ public final class VaultManager {
         }
         plugin.getMessages().send(sender, "slots-total", placeholders);
         plugin.getMessages().send(sender, "slots-used", placeholders);
+    }
+
+    // ---------------------------------------------------------------- overflow
+
+    /**
+     * Checks for items beyond the player's current capacity. Overflow items are
+     * moved to persistent overflow storage and the player is notified.
+     */
+    public void handleOverflow(Player player, VaultData data, int capacity) {
+        // Collect items beyond capacity
+        Map<Integer, ItemStack> overflow = new HashMap<>();
+        for (Map.Entry<Integer, ItemStack> entry : data.getItems().entrySet()) {
+            if (entry.getKey() >= capacity) {
+                overflow.put(entry.getKey(), entry.getValue());
+            }
+        }
+        if (overflow.isEmpty()) return;
+
+        // Remove overflow from vault data
+        for (Integer key : overflow.keySet()) {
+            data.getItems().remove(key);
+        }
+
+        // Merge with any existing overflow
+        plugin.getStorageManager().loadOverflow(player.getUniqueId()).thenAcceptAsync(existing -> {
+            Map<Integer, ItemStack> merged = new HashMap<>(existing);
+            // Re-index overflow items to avoid key collisions
+            int nextKey = merged.keySet().stream().mapToInt(Integer::intValue).max().orElse(-1) + 1;
+            for (Map.Entry<Integer, ItemStack> entry : overflow.entrySet()) {
+                merged.put(nextKey++, entry.getValue());
+            }
+            // Save to DB
+            plugin.getStorageManager().saveOverflow(player.getUniqueId(), merged);
+
+            // Try to give items to player inventory
+            List<ItemStack> leftover = new ArrayList<>();
+            for (ItemStack item : merged.values()) {
+                HashMap<Integer, ItemStack> rejected = player.getInventory().addItem(item);
+                if (!rejected.isEmpty()) {
+                    leftover.addAll(rejected.values());
+                }
+            }
+
+            if (leftover.isEmpty()) {
+                // All items fit in inventory — clear overflow in DB
+                plugin.getStorageManager().clearOverflow(player.getUniqueId());
+                plugin.getMessages().send(player, "overflow-given");
+            } else {
+                // Save leftover back to overflow
+                Map<Integer, ItemStack> remaining = new HashMap<>();
+                int k = 0;
+                for (ItemStack item : leftover) {
+                    remaining.put(k++, item);
+                }
+                plugin.getStorageManager().saveOverflow(player.getUniqueId(), remaining);
+                Map<String, String> placeholders = new HashMap<>();
+                placeholders.put("count", String.valueOf(leftover.size()));
+                plugin.getMessages().send(player, "overflow-partial", placeholders);
+            }
+        }, plugin.getStorageManager().mainThreadExecutor());
+    }
+
+    /**
+     * Called on join: loads overflow and tries to give items, or sends a reminder.
+     */
+    public void checkOverflowReminder(Player player) {
+        plugin.getStorageManager().loadOverflow(player.getUniqueId()).thenAcceptAsync(overflow -> {
+            if (overflow.isEmpty()) return;
+            // Try to give items
+            List<ItemStack> leftover = new ArrayList<>();
+            for (ItemStack item : overflow.values()) {
+                HashMap<Integer, ItemStack> rejected = player.getInventory().addItem(item);
+                if (!rejected.isEmpty()) {
+                    leftover.addAll(rejected.values());
+                }
+            }
+            if (leftover.isEmpty()) {
+                plugin.getStorageManager().clearOverflow(player.getUniqueId());
+                plugin.getMessages().send(player, "overflow-given");
+            } else {
+                Map<Integer, ItemStack> remaining = new HashMap<>();
+                int k = 0;
+                for (ItemStack item : leftover) {
+                    remaining.put(k++, item);
+                }
+                plugin.getStorageManager().saveOverflow(player.getUniqueId(), remaining);
+                Map<String, String> placeholders = new HashMap<>();
+                placeholders.put("count", String.valueOf(leftover.size()));
+                plugin.getMessages().send(player, "overflow-reminder", placeholders);
+            }
+        }, plugin.getStorageManager().mainThreadExecutor());
+    }
+
+    /**
+     * /vault reclaim: manually retrieve overflow items.
+     */
+    public void reclaimOverflow(Player player) {
+        plugin.getStorageManager().loadOverflow(player.getUniqueId()).thenAcceptAsync(overflow -> {
+            if (overflow.isEmpty()) {
+                plugin.getMessages().send(player, "overflow-empty");
+                return;
+            }
+            List<ItemStack> leftover = new ArrayList<>();
+            for (ItemStack item : overflow.values()) {
+                HashMap<Integer, ItemStack> rejected = player.getInventory().addItem(item);
+                if (!rejected.isEmpty()) {
+                    leftover.addAll(rejected.values());
+                }
+            }
+            if (leftover.isEmpty()) {
+                plugin.getStorageManager().clearOverflow(player.getUniqueId());
+                plugin.getMessages().send(player, "overflow-given");
+            } else {
+                Map<Integer, ItemStack> remaining = new HashMap<>();
+                int k = 0;
+                for (ItemStack item : leftover) {
+                    remaining.put(k++, item);
+                }
+                plugin.getStorageManager().saveOverflow(player.getUniqueId(), remaining);
+                Map<String, String> placeholders = new HashMap<>();
+                placeholders.put("count", String.valueOf(leftover.size()));
+                plugin.getMessages().send(player, "overflow-partial", placeholders);
+            }
+        }, plugin.getStorageManager().mainThreadExecutor());
     }
 
     // ------------------------------------------------------------------- clear
