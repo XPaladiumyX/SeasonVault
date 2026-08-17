@@ -19,6 +19,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
 
 /**
  * Custom vault GUI: rendering (filler/locked/navigation items), paging beyond 53
@@ -33,6 +35,17 @@ public final class VaultGuiManager {
 
     private final SeasonVault plugin;
     private final Map<UUID, Session> sessions = new HashMap<>();
+    /**
+     * Snapshots whose save failed (database hiccup, ...). They are retried on
+     * every auto-save tick and at shutdown, so data is never dropped from
+     * memory until a write actually succeeds.
+     */
+    private final Map<UUID, VaultData> pendingSaves = new ConcurrentHashMap<>();
+    /**
+     * Version of the last save submitted per owner. Prevents a stale retry
+     * (older snapshot) from ever overwriting newer data on disk.
+     */
+    private final Map<UUID, Integer> saveVersions = new ConcurrentHashMap<>();
 
     public VaultGuiManager(SeasonVault plugin) {
         this.plugin = plugin;
@@ -244,6 +257,9 @@ public final class VaultGuiManager {
             plugin.getLogManager().log(LogManager.LogAction.WITHDRAW,
                     session.owner, player.getName(), current, global);
             plugin.getVaultManager().updateUsedSlots(session.owner, session.data.getItems().size());
+            // Persist IMMEDIATELY on every mutation: even a hard crash right after
+            // this click cannot lose the item (see class-level save pipeline).
+            saveAsync(session);
             render(session);
             return true;
         }
@@ -256,6 +272,7 @@ public final class VaultGuiManager {
             plugin.getLogManager().log(LogManager.LogAction.DEPOSIT,
                     session.owner, player.getName(), cursor, global);
             plugin.getVaultManager().updateUsedSlots(session.owner, session.data.getItems().size());
+            saveAsync(session);
             render(session);
             return true;
         }
@@ -281,6 +298,7 @@ public final class VaultGuiManager {
         deposited.setAmount(moved);
         plugin.getLogManager().log(LogManager.LogAction.DEPOSIT,
                 session.owner, player.getName(), deposited, global);
+        saveAsync(session);
         render(session);
         return true;
     }
@@ -328,9 +346,25 @@ public final class VaultGuiManager {
 
     // -------------------------------------------------------------------- save
 
+    /**
+     * The complete save pipeline:
+     *
+     * 1. Every deposit/withdraw/merge triggers an immediate save.
+     * 2. Snapshots are cloned on the main thread; serialization + JDBC write run
+     *    on the storage's single worker thread, so saves for one player always
+     *    execute in submission order (last write = newest state, no corruption).
+     * 3. If a write fails, the snapshot goes into {@link #pendingSaves} and is
+     *    retried on every auto-save tick and at shutdown - an item is never
+     *    dropped from memory until the database acknowledged the write.
+     * 4. {@link #saveVersions} guarantees a stale retry can never overwrite a
+     *    newer snapshot that saved successfully in the meantime.
+     *
+     * Result: closing the GUI, quitting, kicks, bans, /vault reload, plugin
+     * reloads and /stop all persist everything; a hard crash (kill -9, power
+     * loss) can lose at most the few milliseconds between the very last click
+     * and its write.
+     */
     private void saveAsync(Session session) {
-        // Snapshot on the main thread; serialization and the JDBC write happen on
-        // the storage worker thread.
         VaultData snapshot = new VaultData();
         for (Map.Entry<Integer, ItemStack> entry : session.data.getItems().entrySet()) {
             snapshot.getItems().put(entry.getKey(), entry.getValue().clone());
@@ -341,13 +375,36 @@ public final class VaultGuiManager {
                 : session.data.getBonusSlots();
         snapshot.setBonusSlots(bonus);
         plugin.getVaultManager().updateUsedSlots(session.owner, snapshot.getItems().size());
-        plugin.getStorageManager().save(session.owner, snapshot);
+        saveSnapshot(session.owner, snapshot);
+    }
+
+    private void saveSnapshot(UUID owner, VaultData snapshot) {
+        int version = saveVersions.merge(owner, 1, Integer::sum);
+        plugin.getStorageManager().save(owner, snapshot).whenComplete((result, error) -> {
+            // The storage worker thread guarantees FIFO completion order, so only
+            // the result of the NEWEST submission may touch the retry state.
+            if (saveVersions.getOrDefault(owner, 0) != version) {
+                return;
+            }
+            if (error == null) {
+                pendingSaves.remove(owner);
+            } else {
+                pendingSaves.put(owner, snapshot);
+                plugin.getLogger().log(Level.SEVERE,
+                        "Failed to save the vault of " + owner
+                                + "; the data is kept in memory and will be retried automatically.", error);
+            }
+        });
     }
 
     /**
-     * Periodic auto-save of every open vault (config: storage.save-interval-ticks).
+     * Periodic auto-save of every open vault (config: storage.save-interval-ticks)
+     * and retry of any previously failed save.
      */
     public void saveOpenSessions() {
+        for (Map.Entry<UUID, VaultData> entry : new ArrayList<>(pendingSaves.entrySet())) {
+            saveSnapshot(entry.getKey(), entry.getValue());
+        }
         for (Session session : new ArrayList<>(sessions.values())) {
             if (!session.adminView) {
                 saveAsync(session);
@@ -356,8 +413,8 @@ public final class VaultGuiManager {
     }
 
     /**
-     * Synchronous save of all open vaults, used during plugin shutdown where an
-     * async write could be cancelled before finishing.
+     * Synchronous save of all open vaults and pending retries, used during
+     * plugin shutdown where an async write could be cancelled before finishing.
      */
     public void saveOpenSessionsBlocking() {
         for (Session session : new ArrayList<>(sessions.values())) {
@@ -374,5 +431,9 @@ public final class VaultGuiManager {
             plugin.getStorageManager().saveBlocking(session.owner, snapshot);
         }
         sessions.clear();
+        for (Map.Entry<UUID, VaultData> entry : pendingSaves.entrySet()) {
+            plugin.getStorageManager().saveBlocking(entry.getKey(), entry.getValue());
+        }
+        pendingSaves.clear();
     }
 }

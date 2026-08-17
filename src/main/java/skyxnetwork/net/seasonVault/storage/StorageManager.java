@@ -144,7 +144,13 @@ public final class StorageManager {
     }
 
     public CompletableFuture<Void> save(UUID uuid, VaultData data) {
-        return CompletableFuture.runAsync(() -> saveSync(uuid, data), executor);
+        return CompletableFuture.runAsync(() -> {
+            if (!saveSync(uuid, data)) {
+                // Fail the future so the GUI manager keeps the snapshot in memory
+                // and retries it automatically (see VaultGuiManager#saveSnapshot).
+                throw new IllegalStateException("Vault save failed for " + uuid);
+            }
+        }, executor);
     }
 
     /**
@@ -152,17 +158,30 @@ public final class StorageManager {
      * be cancelled before it finishes.
      */
     public void saveBlocking(UUID uuid, VaultData data) {
-        saveSync(uuid, data);
+        if (!saveSync(uuid, data)) {
+            plugin.getLogger().log(Level.SEVERE,
+                    "Could not save the vault of " + uuid + " during shutdown.");
+        }
     }
 
-    private void saveSync(UUID uuid, VaultData data) {
-        if (!available) return;
-        // Serialization is intentionally done on the worker thread.
-        String serialized = ItemSerializer.serializeVault(data.getItems());
+    private boolean saveSync(UUID uuid, VaultData data) {
+        if (!available) return false;
+        // Serialization is intentionally done on the worker thread. A broken
+        // custom item must never crash the server - it just fails the save,
+        // which triggers the retry pipeline and a clear error log.
+        String serialized;
+        try {
+            serialized = ItemSerializer.serializeVault(data.getItems());
+        } catch (Exception e) {
+            plugin.getLogger().log(Level.SEVERE, "Failed to serialize the vault of " + uuid, e);
+            return false;
+        }
         try (Connection connection = dataSource.getConnection()) {
             upsert(connection, uuid.toString(), serialized, data.getBonusSlots());
+            return true;
         } catch (SQLException e) {
             plugin.getLogger().log(Level.SEVERE, "Failed to save vault data for " + uuid, e);
+            return false;
         }
     }
 
