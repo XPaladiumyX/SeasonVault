@@ -60,6 +60,7 @@ public final class VaultGuiManager {
         boolean adminView;
         VaultData data;
         int capacity;
+        int maxSlots;
         int page;
         int pageSize;
         int slotsPerPage;
@@ -74,6 +75,7 @@ public final class VaultGuiManager {
         /** Built once per open; reused on every render. */
         ItemStack cachedLocked;
         ItemStack cachedFiller;
+        ItemStack cachedUnavailable;
         ItemStack cachedPrev;
         ItemStack cachedNext;
 
@@ -103,6 +105,7 @@ public final class VaultGuiManager {
 
         int guiMaxRows = plugin.getConfigManager().getGuiRows();
         int maxSlots = plugin.getConfigManager().getMaxSlots();
+        session.maxSlots = maxSlots;
         int neededRows = (int) Math.ceil(maxSlots / 9.0);
         int rows = Math.max(1, Math.min(guiMaxRows, neededRows));
         session.pageSize = rows * 9;
@@ -117,6 +120,7 @@ public final class VaultGuiManager {
 
         session.cachedLocked = buildLockedItem();
         session.cachedFiller = buildFillerItem();
+        session.cachedUnavailable = buildUnavailableItem();
         session.cachedPrev = buildNavItem(true);
         session.cachedNext = buildNavItem(false);
 
@@ -138,18 +142,22 @@ public final class VaultGuiManager {
         for (int i = 0; i < session.pageSize; i++) {
             ItemStack desired;
             if (session.paged && i == navPrev) {
-                desired = hasPrev ? session.cachedPrev : session.cachedFiller;
+                desired = hasPrev ? session.cachedPrev : session.cachedUnavailable;
             } else if (session.paged && i == navNext) {
-                desired = hasNext ? session.cachedNext : session.cachedFiller;
+                desired = hasNext ? session.cachedNext : session.cachedUnavailable;
             } else if (session.paged && i >= navPrev) {
-                // Last row, non-nav slot = filler
-                desired = session.cachedFiller;
+                // Last row, non-nav slot = unavailable (not part of the vault)
+                desired = session.cachedUnavailable;
             } else {
                 int global = session.paged
                         ? session.page * session.slotsPerPage + i
                         : i;
                 if (global >= session.capacity) {
-                    desired = session.cachedLocked;
+                    // Beyond the player's capacity: "Locked" when still within the
+                    // server's max-slots (purchasable), otherwise unavailable.
+                    desired = global >= session.maxSlots
+                            ? session.cachedUnavailable
+                            : session.cachedLocked;
                 } else {
                     ItemStack stored = session.data.getItems().get(global);
                     desired = stored == null ? session.cachedFiller : stored;
@@ -188,6 +196,12 @@ public final class VaultGuiManager {
         var cfg = plugin.getConfigManager();
         return buildGuiItem(cfg.getGuiFillerMaterial(), cfg.getGuiFillerName(),
                 null, cfg.getGuiFillerCustomId(), cfg.getGuiFillerModelData());
+    }
+
+    private ItemStack buildUnavailableItem() {
+        var cfg = plugin.getConfigManager();
+        return buildGuiItem(cfg.getGuiUnavailableMaterial(), cfg.getGuiUnavailableName(),
+                null, cfg.getGuiUnavailableCustomId(), cfg.getGuiUnavailableModelData());
     }
 
     private ItemStack buildNavItem(boolean previous) {
@@ -282,7 +296,9 @@ public final class VaultGuiManager {
                 ? session.page * session.slotsPerPage + slot
                 : slot;
         if (global < 0 || global >= session.capacity) {
-            plugin.getMessages().send(player, "slot-locked");
+            if (global < session.maxSlots) {
+                plugin.getMessages().send(player, "slot-locked");
+            }
             return true;
         }
 
@@ -354,7 +370,7 @@ public final class VaultGuiManager {
         ItemStack stored = session.data.getItems().get(global);
         ItemStack item;
         if (global < 0 || global >= session.capacity) {
-            item = session.cachedLocked;
+            item = global >= session.maxSlots ? session.cachedUnavailable : session.cachedLocked;
         } else {
             item = stored == null ? session.cachedFiller : stored;
         }

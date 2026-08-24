@@ -84,6 +84,14 @@ gui:
     custom-id: ""
     model-data: 0
     name: "<dark_gray>"
+  # Slot shown where nothing can ever be placed: the navigation row (next/prev
+  # buttons) and any slot beyond max-slots. Deliberately darker than the filler
+  # so players instantly see this area is not part of the usable vault.
+  unavailable-slot:
+    material: BLACK_STAINED_GLASS_PANE
+    custom-id: ""
+    model-data: 0
+    name: "<dark_gray>"
   # Item shown beyond the player's capacity: clearly signals locked slots.
   locked-slot:
     material: BARRIER

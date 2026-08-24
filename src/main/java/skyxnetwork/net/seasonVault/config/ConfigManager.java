@@ -179,6 +179,22 @@ public final class ConfigManager {
         return config.getString("gui.filler.name", "<dark_gray>");
     }
 
+    public Material getGuiUnavailableMaterial() {
+        return material("gui.unavailable-slot.material", Material.BLACK_STAINED_GLASS_PANE);
+    }
+
+    public String getGuiUnavailableCustomId() {
+        return config.getString("gui.unavailable-slot.custom-id", "");
+    }
+
+    public int getGuiUnavailableModelData() {
+        return Math.max(0, config.getInt("gui.unavailable-slot.model-data", 0));
+    }
+
+    public String getGuiUnavailableName() {
+        return config.getString("gui.unavailable-slot.name", "<dark_gray>");
+    }
+
     public Material getGuiLockedMaterial() {
         return material("gui.locked-slot.material", Material.BARRIER);
     }
